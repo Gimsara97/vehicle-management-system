@@ -29,14 +29,9 @@
 
 ### Screenshots
 
-> **Screenshot placeholders — images not committed in this documentation.** Add actual application screenshots and replace these placeholders when available. Do not use screenshots containing credentials, tokens or private records.
-
-| Vehicles | Category configuration | Salesforce dashboard |
-| --- | --- | --- |
 | <img width="1898" height="907" alt="image" src="https://github.com/user-attachments/assets/7405661d-47fc-4df1-9d1d-7127d9ac690f" />
  |<img width="1900" height="907" alt="image" src="https://github.com/user-attachments/assets/f52e2277-105d-43b3-b23c-8c291c102e63" />
  | <img width="1883" height="907" alt="image" src="https://github.com/user-attachments/assets/133dfb50-56e7-412f-aa8d-9270b3554d08" />
- |
 
 ## Contents
 
