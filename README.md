@@ -1,1565 +1,671 @@
-# Vehicle Management
+# CreditWorks Vehicle Management
 
-The application allows users to register vehicles, view and sort existing vehicles, and configure vehicle categories based on vehicle weight.
+**Full-stack vehicle registry with configurable weight-based classification, Azure deployment, Salesforce integration, and GitHub Actions automation.**
 
-A key design decision is that a vehicle's category is **derived dynamically** from its weight and the current category configuration rather than being permanently stored against the vehicle. This means that when category weight boundaries change, existing vehicles are automatically classified according to the new configuration.
+[![CreditWorks CI](https://github.com/Gimsara97/vehicle-management-system/actions/workflows/ci.yml/badge.svg)](https://github.com/Gimsara97/vehicle-management-system/actions/workflows/ci.yml)
+[![Azure API deployment](https://github.com/Gimsara97/vehicle-management-system/actions/workflows/deploy-api.yml/badge.svg)](https://github.com/Gimsara97/vehicle-management-system/actions/workflows/deploy-api.yml)
+[![Azure Static Web Apps](https://github.com/Gimsara97/vehicle-management-system/actions/workflows/azure-static-web-apps-lemon-bush-02b44a600.yml/badge.svg)](https://github.com/Gimsara97/vehicle-management-system/actions/workflows/azure-static-web-apps-lemon-bush-02b44a600.yml)
+[![Salesforce sync](https://github.com/Gimsara97/vehicle-management-system/actions/workflows/salesforce-sync.yml/badge.svg)](https://github.com/Gimsara97/vehicle-management-system/actions/workflows/salesforce-sync.yml)
+![.NET 10](https://img.shields.io/badge/API-.NET%2010-512BD4?logo=dotnet)
+![.NET 11](https://img.shields.io/badge/Middleware-.NET%2011-512BD4?logo=dotnet)
+![React](https://img.shields.io/badge/React-19-149ECA?logo=react)
+![TypeScript](https://img.shields.io/badge/TypeScript-6-3178C6?logo=typescript)
+![SQL Server](https://img.shields.io/badge/Database-SQL%20Server-CC2927?logo=microsoftsqlserver)
+![Salesforce](https://img.shields.io/badge/Integration-Salesforce-00A1E0?logo=salesforce)
+[![Licence: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
----
+> **Status — Portfolio-ready MVP.** The React frontend and ASP.NET Core API have been deployed to Azure, and a manually triggered GitHub Actions job has successfully completed a Salesforce vehicle synchronisation. **This is not a production-hardened multi-user system.** The deployed API is deliberately read-only; automated scheduled synchronisation has **not** been enabled.
 
-## Table of Contents
+## Live demo
 
-- [Overview](#overview)
-- [Features](#features)
-- [Technology Stack](#technology-stack)
-- [Solution Architecture](#solution-architecture)
-- [Project Structure](#project-structure)
-- [Domain Model](#domain-model)
-- [Database Design](#database-design)
-- [Vehicle Category Design](#vehicle-category-design)
-- [Category Configuration](#category-configuration)
-- [Validation](#validation)
-- [API](#api)
-- [Frontend Architecture](#frontend-architecture)
-- [Testing Strategy](#testing-strategy)
-- [Prerequisites](#prerequisites)
-- [Getting Started](#getting-started)
-- [Database Setup](#database-setup)
-- [Running the Backend](#running-the-backend)
-- [Running the Frontend](#running-the-frontend)
-- [Running Tests](#running-tests)
-- [Production Build](#production-build)
-- [Important Design Decisions](#important-design-decisions)
-- [Assumptions and Trade-offs](#assumptions-and-trade-offs)
-- [Possible Future Improvements](#possible-future-improvements)
+| Resource | Link | Notes |
+| --- | --- | --- |
+| React web application | [Open frontend](https://lemon-bush-02b44a600.4.azurestaticapps.net/) | Azure Static Web Apps; production API writes are blocked. |
+| REST API | [GET /api/vehicles](https://creditworks-api-dev-g6gpc5d9c3egbtba.eastasia-01.azurewebsites.net/api/vehicles) | Azure App Service; read operations exposed. |
+| Repository | [Source code](https://github.com/Gimsara97/vehicle-management-system) | Current repository name (formerly `creditworks-vehicle-management`). |
+| CI/CD | [GitHub Actions](https://github.com/Gimsara97/vehicle-management-system/actions) | Build/test, deployments and on-demand Salesforce sync. |
 
----
+**Availability:** Public demo endpoints depend on the availability of the underlying Azure student/free resources and their quotas; uptime is not guaranteed.
 
-# Overview
+### Screenshots
 
-Vehicle Management is a small full-stack application for managing vehicles and configurable vehicle weight categories.
+> **Screenshot placeholders — images not committed in this documentation.** Add actual application screenshots and replace these placeholders when available. Do not use screenshots containing credentials, tokens or private records.
 
-The system supports:
+| Vehicles | Category configuration | Salesforce dashboard |
+| --- | --- | --- |
+| _Add `docs/images/vehicles.png`_ | _Add `docs/images/categories.png`_ | _Add `docs/images/salesforce-dashboard.png`_ |
 
-- registering vehicles;
-- retrieving registered vehicles;
-- sorting vehicles;
-- retrieving manufacturers;
-- configuring vehicle categories;
-- automatically determining a vehicle's category from its weight;
-- dynamically reclassifying existing vehicles when category configuration changes;
-- validating category configurations to prevent invalid ranges.
+## Contents
 
-The solution deliberately uses a straightforward layered architecture rather than introducing unnecessary abstractions for the size of the application.
+- [Overview and objectives](#overview-and-objectives)
+- [Capabilities](#capabilities)
+- [Technology stack](#technology-stack)
+- [Architecture](#architecture)
+- [Components and design principles](#components-and-design-principles)
+- [Data model and classification](#data-model-and-classification)
+- [Repository layout](#repository-layout)
+- [Local development](#local-development)
+- [Configuration](#configuration)
+- [REST API](#rest-api)
+- [Salesforce integration](#salesforce-integration)
+- [Security](#security)
+- [Testing](#testing)
+- [CI/CD and deployment](#cicd-and-deployment)
+- [Engineering decisions and troubleshooting](#engineering-decisions-and-troubleshooting)
+- [Limitations and roadmap](#limitations-and-roadmap)
+- [Contributing and licence](#contributing-and-licence)
 
----
+## Overview and objectives
 
-# Features
+CreditWorks Vehicle Management is a portfolio implementation of an end-to-end vehicle registry. Its original application requirement was to register vehicles, display and sort records, maintain an editable set of vehicle weight categories, and determine each vehicle's category based on the **current** category configuration. The project was extended to demonstrate cloud hosting, CI/CD and integration with Salesforce CRM.
 
-## Vehicle Management
+The engineering goals were to:
 
-Users can:
+1. Separate HTTP presentation, domain rules and persistence concerns in an appropriately sized .NET solution.
+2. Keep vehicle classification deterministic when administrators change category boundaries.
+3. Validate complete category configurations, not only individual categories, and commit multi-record edits atomically.
+4. Expose explicit JSON contracts consumed by a type-safe React frontend.
+5. Demonstrate secure configuration handling and repeatable build/deployment workflows.
+6. Synchronise vehicle records with Salesforce without duplicating records on every run.
 
-- add a new vehicle;
-- provide an owner name;
-- select a manufacturer;
-- enter the year of manufacture;
-- enter vehicle weight;
-- view registered vehicles;
-- view the dynamically calculated vehicle category;
-- sort the vehicle list.
+This is an intentionally **pragmatic layered architecture**, not a microservices platform or a full implementation of every Clean Architecture pattern. Controllers use EF Core's `ApplicationDbContext` directly while reusable business rules live in `CreditWorks.Core`.
 
-## Manufacturer Management
+## Capabilities
 
-The application provides a predefined set of manufacturers that can be selected when registering a vehicle.
+| Area | Implemented functionality |
+| --- | --- |
+| Vehicle registry | Create vehicles; list vehicles and retrieve by ID; return manufacturer and resolved category. |
+| Sorting | `ownerName`, `manufacturer`, `year`, `weight`; ascending/descending. |
+| Manufacturer catalogue | Read seeded manufacturers; selection in the vehicle form. |
+| Category administration | List, read, create, update, delete and replace the complete category configuration. |
+| Category validation | Continuous, non-overlapping weight intervals; initial boundary at 0; final interval without upper bound. |
+| Dynamic categorisation | Resolve category when reading vehicles rather than persisting a `CategoryId`. |
+| Salesforce middleware | OAuth 2.0 client credentials; REST upsert by external ID; per-vehicle result logging. |
+| Execution modes | One-shot `--sync-once`, continuous background `Worker`, and a targeted Salesforce test command. |
+| Salesforce UI source | Apex controller and Lightning Web Component (LWC) dashboard with refresh and Change Data Capture subscription logic. Deployment/activation of this dashboard has **not** been independently verified. |
+| DevOps | GitHub CI, Azure API deployment, Azure Static Web Apps deployment and manually dispatched Salesforce sync. |
 
-Initial manufacturer data includes:
+## Technology stack
 
-- Mazda
-- Mercedes
-- Honda
-- Ferrari
-- Toyota
+| Layer | Technologies verified in the repository |
+| --- | --- |
+| API | C#, ASP.NET Core Web API **.NET 10**, controllers, OpenAPI/Swashbuckle |
+| Domain | `CreditWorks.Core` entities, request/response DTOs, validators and category services |
+| Persistence | Entity Framework Core **10.0.12**, SQL Server provider, SQL Server, code-first migrations |
+| Frontend | React **19**, TypeScript **6**, Vite **8**, native `fetch`, CSS |
+| Integration worker | .NET Worker SDK **11.0**, `Microsoft.Extensions.Hosting` **11.0.0**, typed `HttpClient` |
+| Salesforce | REST API **v66.0** for middleware, custom `Vehiclee__c` object, OAuth 2.0, Apex, Lightning Web Components; Salesforce DX project source API version **68.0** |
+| Tests | xUnit, `Microsoft.AspNetCore.Mvc.Testing`, `WebApplicationFactory`, coverlet; scaffolded Salesforce LWC Jest test |
+| Automation | GitHub Actions, `actions/setup-dotnet`, Azure OIDC login, Azure Web Apps deploy, Azure Static Web Apps deploy |
+| Cloud | Azure App Service, Azure SQL Database, Azure Static Web Apps |
 
-## Vehicle Categories
+Version numbers describe package/project configuration inspected for this README, not promises of compatibility with future releases.
 
-Vehicles are categorised according to configurable weight ranges.
+## Architecture
 
-The initial configuration is:
+### High-level deployment architecture
 
-| Category | Minimum Weight | Maximum Weight |
-|---|---:|---:|
-| Light | 0 kg | 500 kg |
-| Medium | 500 kg | 2500 kg |
-| Heavy | 2500 kg | No upper limit |
+```mermaid
+flowchart TB
+    U[Browser] -->|HTTPS| FE[React + TypeScript SPA<br/>Azure Static Web Apps]
+    FE -->|JSON / REST| API[ASP.NET Core API<br/>Azure App Service]
+    API -->|EF Core / TDS| DB[(Azure SQL Database)]
+    GH[GitHub Actions<br/>Manual dispatch] -->|Run once| MW[.NET 11 Middleware]
+    MW -->|GET /api/vehicles| API
+    MW -->|OAuth client credentials| AUTH[Salesforce OAuth]
+    MW -->|PATCH upsert by external ID| SF[(Salesforce Vehiclee__c)]
+    SF --> APEX[Apex controller]
+    APEX --> LWC[LWC dashboard source]
+```
 
-The ranges use **half-open interval semantics**:
+The frontend and worker both consume the **same** API representation; the worker does not connect directly to SQL Server. Salesforce is downstream of the CreditWorks API, not an alternate database for the web application.
+
+### Backend component dependencies
+
+```mermaid
+flowchart LR
+    UI[React pages] --> HTTP[Frontend API modules]
+    HTTP --> CTRL[API controllers]
+    CTRL --> CORE[Domain validators +<br/>CategoryResolver]
+    CTRL --> EF[ApplicationDbContext]
+    EF --> CFG[EF Core entity configurations]
+    CFG --> SQL[(SQL Server)]
+    SYNC[VehicleSyncService] --> CLIENT[CreditWorksApiClient]
+    SYNC --> UPSERT[SalesforceVehicleService]
+    UPSERT --> OAUTH[SalesforceAuthService]
+```
+
+### Typical vehicle creation
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant Web as React frontend
+    participant API as VehiclesController
+    participant Domain as Validators / Resolver
+    participant DB as SQL Server
+    User->>Web: Submit vehicle form
+    Web->>API: POST /api/vehicles
+    API->>Domain: Validate request
+    API->>DB: Verify manufacturer, load categories
+    API->>Domain: Resolve weight category
+    API->>DB: Insert vehicle
+    DB-->>API: Vehicle ID
+    API-->>Web: 201 Created + VehicleResponse
+    Web-->>User: Show result
+```
+
+### Component responsibilities
+
+| Component | Responsibility | Design note |
+| --- | --- | --- |
+| `CreditWorks.Api` | Routing, request orchestration, DI, CORS, API documentation, production write restriction. | Controllers depend directly on `ApplicationDbContext`; no repository abstraction is introduced. |
+| `CreditWorks.Core` | Entities, DTOs, input validation, category-resolution and configuration rules. | Business logic can be unit-tested without HTTP/SQL Server. |
+| `CreditWorks.Infrastructure` | EF Core `DbContext`, relationship mapping, constraints, indexes, migrations and seed data. | SQL Server is the persistence authority. |
+| `frontend` | Vehicle/category pages, reusable components, API client, view state and input feedback. | Uses React local state rather than Redux or a client-side router. |
+| `CreditWorks.Middleware` | Reads vehicles from the API; authenticates to Salesforce; maps and upserts records. | Worker mode is separate from one-shot GitHub Actions mode. |
+| `dashboard-salesforce` | Salesforce DX Apex/LWC dashboard source and test scaffold. | Its production deployment and Change Data Capture configuration need separate verification. |
+
+## Components and design principles
+
+- **Separation of concerns:** domain rules reside in `Core`; SQL-specific mapping resides in `Infrastructure`; controllers and React pages coordinate application entry points.
+- **Dependency injection:** ASP.NET Core registers `ApplicationDbContext` and domain services as scoped; the worker uses typed `HttpClient` instances and creates a DI scope for each sync cycle.
+- **Single-responsibility-oriented services:** `CategoryResolver`, `CategoryConfigurationValidator`, `SalesforceAuthService`, `SalesforceVehicleService` and `VehicleSyncService` each have a focused responsibility. This is a design property, not a claim of comprehensive SOLID compliance.
+- **Explicit contracts:** `CreateVehicleRequest`, `VehicleResponse`, `CategoryResponse` and TypeScript types distinguish transport data from EF entities.
+- **Read query efficiency:** API queries use `AsNoTracking()` for read-only EF operations; vehicle listing loads manufacturers and the category configuration for resolution.
+- **Reliability:** the middleware catches/logs per-record failures, completes its batch, then throws if failures occurred; the one-shot process returns an unsuccessful status on exceptions.
+- **Idempotent destination addressing:** Salesforce upsert uses the immutable CreditWorks vehicle ID as an external key, allowing repeated syncs to update the same Salesforce record. This does **not** implement conflict reconciliation or deletion propagation.
+
+## Data model and classification
+
+### Entity relationship diagram
+
+```mermaid
+erDiagram
+    MANUFACTURERS ||--o{ VEHICLES : produces
+    MANUFACTURERS {
+        int Id PK
+        string Name UK
+    }
+    VEHICLES {
+        int Id PK
+        string OwnerName
+        int ManufacturerId FK
+        int YearOfManufacture
+        decimal WeightKg
+        datetime CreatedAtUtc
+    }
+    VEHICLE_CATEGORIES {
+        int Id PK
+        string Name UK
+        decimal MinWeightKg
+        decimal MaxWeightKg_nullable
+        string IconKey
+    }
+```
+
+**Important:** `VehicleCategories` has **no database foreign key** to `Vehicles`. Categories are calculated dynamically from `WeightKg` and the current category rules.
+
+Key schema rules verified in EF Core configuration:
+
+| Field / rule | Configuration |
+| --- | --- |
+| `Vehicles.OwnerName` | Required; maximum 150 characters |
+| `Vehicles.WeightKg` | `decimal(10,2)`, greater than zero |
+| `Vehicles.ManufacturerId` | Required FK; `DeleteBehavior.Restrict` |
+| `Manufacturers.Name` | Required; unique; maximum 100 characters |
+| `VehicleCategories.Name` | Required; unique; maximum 100 characters |
+| `VehicleCategories.IconKey` | Required; maximum 50 characters |
+| Category weights | `decimal(10,2)`; non-negative lower bound; upper bound null or greater than lower bound |
+
+### Classification semantics
+
+Ranges are **minimum inclusive / maximum exclusive**:
 
 ```text
-Light   [0, 500)
-Medium  [500, 2500)
-Heavy   [2500, ∞)
+Light:  [0, 500)
+Medium: [500, 2500)
+Heavy:  [2500, +infinity)
 ```
 
-Therefore:
+A vehicle weighing `500 kg` is **Medium**, and a vehicle weighing `2500 kg` is **Heavy**. `CategoryResolver` matches exactly one range or raises an error if the configuration cannot classify the weight.
+
+`CategoryConfigurationValidator` requires at least one category, a first lower boundary of `0`, no gaps or overlaps, and an open-ended final range. The complete replacement endpoint verifies names and IDs, then uses an EF Core database transaction to apply additions, updates and removals together.
+
+**Why derive categories?** Changing a boundary automatically reclassifies existing records on the next read without a bulk database update. The trade-off is that historical classifications are not preserved, and every vehicle response depends on a valid current category configuration.
+
+### Migrations and seed data
+
+The repository contains `src/CreditWorks.Infrastructure/Data/Migrations/20260926222622_InitialCreate.cs` and its model snapshot. The initial migration seeds:
+
+- Manufacturers: Mazda, Mercedes, Honda, Ferrari, Toyota.
+- Categories: Light (`0–500`), Medium (`500–2500`), Heavy (`2500+`) with icon keys.
+
+No vehicle records are part of the seed data.
+
+## Repository layout
 
 ```text
-499.99 kg  -> Light
-500 kg     -> Medium
-2499.99 kg -> Medium
-2500 kg    -> Heavy
+vehicle-management-system/
+├── .github/workflows/
+│   ├── ci.yml
+│   ├── deploy-api.yml
+│   ├── azure-static-web-apps-lemon-bush-02b44a600.yml
+│   └── salesforce-sync.yml
+├── src/
+│   ├── CreditWorks.Api/
+│   │   ├── Controllers/
+│   │   ├── Program.cs
+│   │   └── appsettings.json
+│   ├── CreditWorks.Core/
+│   │   ├── DTOs/
+│   │   ├── Entities/
+│   │   ├── Services/
+│   │   └── Validation/
+│   ├── CreditWorks.Infrastructure/
+│   │   └── Data/
+│   │       ├── ApplicationDbContext.cs
+│   │       ├── Configurations/
+│   │       └── Migrations/
+│   └── CreditWorks.Middleware/
+│       ├── Models/
+│       ├── Services/
+│       ├── Workers/
+│       └── Program.cs
+├── tests/
+│   ├── CreditWorks.UnitTests/
+│   └── CreditWorks.IntegrationTests/
+├── frontend/
+│   ├── src/
+│   │   ├── api/
+│   │   ├── components/
+│   │   ├── pages/
+│   │   ├── styles/
+│   │   └── types/
+│   └── package.json
+├── dashboard-salesforce/
+│   ├── force-app/main/default/classes/
+│   ├── force-app/main/default/lwc/
+│   ├── sfdx-project.json
+│   └── package.json
+├── CreditWorks.VehicleManagement.slnx
+├── LICENSE
+└── README.md
 ```
 
-This prevents ambiguity at category boundaries.
+## Local development
 
-## Category Configuration
+### Prerequisites
 
-Users can modify the complete category configuration.
+- Git.
+- **.NET 10 SDK** for the backend/test projects; **.NET 11 SDK** for the middleware and whole-solution build. Check installed SDKs with `dotnet --list-sdks`.
+- **SQL Server Express/Developer or LocalDB** and permission to create a local database. The committed API settings default to a Windows `SQLEXPRESS` instance; replace this locally if necessary.
+- Node.js **22** and npm for the React build (matching the CI workflow).
+- Optional: `dotnet-ef` CLI tool matching EF Core 10, Salesforce developer org and Salesforce CLI for integration/dashboard work.
 
-The application supports:
+### 1. Clone
 
-- updating existing categories;
-- adding new categories;
-- removing categories;
-- changing category names;
-- changing minimum and maximum weights;
-- changing icon keys.
-
-The complete configuration is validated before it is persisted.
-
----
-
-# Technology Stack
-
-## Backend
-
-- .NET 10
-- ASP.NET Core Web API
-- C#
-- Entity Framework Core
-- SQL Server
-- LINQ
-- OpenAPI
-
-## Frontend
-
-- React
-- TypeScript
-- Vite
-- Native Fetch API
-- CSS
-
-## Testing
-
-- xUnit
-- ASP.NET Core `WebApplicationFactory`
-- Unit tests
-- Integration tests
-
-## Development Tools
-
-- Visual Studio
-- Visual Studio Code
-- Git
-- GitHub
-- SQL Server tooling
-
----
-
-# Solution Architecture
-
-The backend is separated into three main projects:
-
-```text
-                    React Frontend
-                          |
-                          |
-                     HTTP / JSON
-                          |
-                          v
-                +-------------------+
-                |  CreditWorks.Api  |
-                +-------------------+
-                          |
-                          |
-                          v
-                +-------------------+
-                | CreditWorks.Core  |
-                +-------------------+
-                          ^
-                          |
-                          |
-              +--------------------------+
-              | CreditWorks.Infrastructure|
-              +--------------------------+
-                          |
-                          |
-                          v
-                     SQL Server
+```bash
+git clone https://github.com/Gimsara97/vehicle-management-system.git
+cd vehicle-management-system
 ```
 
-The goal of this structure is to provide clear separation of concerns without overengineering the assignment.
+### 2. Configure SQL Server (without committing credentials)
 
----
+The API reads `ConnectionStrings:DefaultConnection`. Example for a local Windows LocalDB installation (PowerShell):
 
-## CreditWorks.Core
-
-`CreditWorks.Core` contains the core application and business concepts.
-
-Responsibilities include:
-
-- domain entities;
-- business validation;
-- category resolution;
-- category configuration validation;
-- business rules.
-
-Examples include:
-
-```text
-Vehicle
-VehicleCategory
-Manufacturer
-VehicleValidator
-CategoryValidator
-CategoryConfigurationValidator
-VehicleCategoryResolver
+```powershell
+cd src/CreditWorks.Api
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Server=(localdb)\MSSQLLocalDB;Database=CreditWorksVehicleManagement;Trusted_Connection=True;TrustServerCertificate=True"
+cd ../..
 ```
 
-Business rules are kept outside controllers wherever they benefit from independent testing and reuse.
+For SQL Server Express, use your actual instance name. For remote SQL Server, supply a securely stored connection string; do **not** commit passwords or connection strings to source control. `TrustServerCertificate=True` in the local example is a development convenience, not a recommended production security setting.
 
----
+### 3. Restore, build and apply migrations
 
-## CreditWorks.Infrastructure
-
-`CreditWorks.Infrastructure` contains persistence-related concerns.
-
-Responsibilities include:
-
-- Entity Framework Core;
-- application `DbContext`;
-- SQL Server configuration;
-- entity configuration;
-- relationships;
-- indexes;
-- constraints;
-- seed data.
-
-The infrastructure layer is responsible for how application data is persisted.
-
----
-
-## CreditWorks.Api
-
-`CreditWorks.Api` exposes the application through HTTP.
-
-Responsibilities include:
-
-- API controllers;
-- request/response contracts;
-- dependency injection configuration;
-- CORS configuration;
-- OpenAPI configuration;
-- application startup.
-
-Controllers primarily coordinate HTTP requests, validation, business rules, and persistence.
-
----
-
-# Project Structure
-
-The repository is structured approximately as follows:
-
-```text
-creditworks-vehicle-management/
-|
-+-- src/
-|   |
-|   +-- CreditWorks.Api/
-|   |
-|   +-- CreditWorks.Core/
-|   |
-|   +-- CreditWorks.Infrastructure/
-|
-+-- tests/
-|   |
-|   +-- CreditWorks.UnitTests/
-|   |
-|   +-- CreditWorks.IntegrationTests/
-|
-+-- frontend/
-|   |
-|   +-- src/
-|   |   |
-|   |   +-- api/
-|   |   |
-|   |   +-- components/
-|   |   |
-|   |   +-- pages/
-|   |   |
-|   |   +-- types/
-|   |   |
-|   |   +-- styles/
-|   |
-|   +-- package.json
-|   +-- package-lock.json
-|
-+-- README.md
-+-- .gitignore
-+-- CreditWorks.sln
+```bash
+dotnet restore CreditWorks.VehicleManagement.slnx
+dotnet build CreditWorks.VehicleManagement.slnx --configuration Release
 ```
 
----
+Install/update `dotnet-ef` (once per workstation) and apply the checked-in migration:
 
-# Domain Model
-
-The application contains three primary domain entities.
-
-## Vehicle
-
-Represents a registered vehicle.
-
-Typical properties include:
-
-```text
-Id
-OwnerName
-ManufacturerId
-YearOfManufacture
-WeightKg
-CreatedAtUtc
+```bash
+dotnet tool install --global dotnet-ef --version 10.0.12
+dotnet ef database update --project src/CreditWorks.Infrastructure --startup-project src/CreditWorks.Api
 ```
 
-A vehicle stores its physical/business data but does **not** persist a category ID.
+If `dotnet-ef` is already installed, update it to a compatible EF Core 10 version instead. The migration creates tables, indexes, constraints and seed records.
 
-The category is calculated dynamically from `WeightKg`.
+### 4. Start the API
 
----
-
-## Manufacturer
-
-Represents a vehicle manufacturer.
-
-Typical properties:
-
-```text
-Id
-Name
+```bash
+dotnet run --project src/CreditWorks.Api
 ```
 
-A manufacturer can be associated with multiple vehicles.
+The local launch settings define the listening URLs; use the URL printed in the terminal. When running with `ASPNETCORE_ENVIRONMENT=Development`, Swagger UI and OpenAPI are available through the configured development endpoints (typically `/swagger` and `/openapi/v1.json`).
 
-Relationship:
+### 5. Start the frontend
 
-```text
-Manufacturer
-     |
-     | 1
-     |
-     | *
-     v
-Vehicle
+```bash
+cd frontend
+npm ci
 ```
 
----
+Create `frontend/.env.local` (do not commit it):
 
-## VehicleCategory
-
-Represents a configurable weight category.
-
-Typical properties:
-
-```text
-Id
-Name
-MinWeightKg
-MaxWeightKg
-IconKey
+```dotenv
+VITE_API_BASE_URL=http://localhost:5146
 ```
 
-`MaxWeightKg` is nullable.
+**Adjust the value to the API origin printed at startup**; omit the trailing slash because `httpClient.ts` concatenates it with paths beginning with `/api/`. The API's CORS policy allows `http://localhost:5173`.
 
-A `null` maximum means that the category has no upper weight limit.
-
-For example:
-
-```text
-Heavy
-MinWeightKg = 2500
-MaxWeightKg = null
+```bash
+npm run dev
 ```
 
-means:
+Open the localhost URL printed by Vite. Locally, the `Development` environment permits vehicle creation and category changes; the deployed production API rejects writes.
 
-```text
-2500 kg and above
+### 6. Optional Salesforce middleware
+
+Set Salesforce client credentials as **.NET User Secrets** for the worker, and override the API URL when not using the default localhost port:
+
+```powershell
+cd src/CreditWorks.Middleware
+dotnet user-secrets set "Salesforce:ClientId" "<YOUR_SALESFORCE_CLIENT_ID>"
+dotnet user-secrets set "Salesforce:ClientSecret" "<YOUR_SALESFORCE_CLIENT_SECRET>"
+cd ../..
+$env:CreditWorksApi__BaseUrl = "http://localhost:5146/"
+dotnet run --project src/CreditWorks.Middleware -- --sync-once
 ```
 
----
+The org's `Salesforce:LoginUrl` and `Salesforce:ApiVersion` are read from middleware configuration; replace the example org URL with your own Salesforce org when configuring another installation. Use the org's appropriate Connected App / External Client App with OAuth client-credentials permissions and a designated run-as user.
 
-# Database Design
+**One-shot vs continuous mode:** `--sync-once` performs one batch and exits. Running without a mode starts `Worker`, which immediately synchronises and then repeats at `Synchronization:IntervalSeconds` (default `60`). Do not use continuous mode in a short-lived GitHub Actions job. The `--test-salesforce-vehicle` command targets vehicle ID `1` and is a development diagnostic, not an automated integration test.
 
-The primary database tables are:
+## Configuration
 
-```text
-Manufacturers
-Vehicles
-VehicleCategories
-```
+Configuration follows ASP.NET Core/.NET conventions: `appsettings.json`, environment-specific settings, environment variables using `__` as nested-key separators, and local .NET User Secrets.
 
-## Manufacturers
+| Setting | Consumed by | Purpose | Handling |
+| --- | --- | --- | --- |
+| `ConnectionStrings__DefaultConnection` | API | SQL Server connection | Secret/app-service configuration; never commit credentials |
+| `VITE_API_BASE_URL` | Frontend build | API origin | Public build-time value; **not secret** |
+| `CreditWorksApi__BaseUrl` | Middleware | CreditWorks API origin | Configured in GitHub Actions for cloud run |
+| `Salesforce__LoginUrl` | Middleware | Salesforce org OAuth origin | Non-secret configuration; use correct org |
+| `Salesforce__ApiVersion` | Middleware | REST version (currently `v66.0`) | Non-secret configuration |
+| `Salesforce__ClientId` | Middleware | OAuth client ID | User Secrets / `SALESFORCE_CLIENT_ID` GitHub Secret |
+| `Salesforce__ClientSecret` | Middleware | OAuth client secret | User Secrets / `SALESFORCE_CLIENT_SECRET` GitHub Secret |
+| `Synchronization__IntervalSeconds` | Continuous worker | Repeat interval (default 60 s) | Not used to schedule GitHub Actions |
+| `DOTNET_ENVIRONMENT` | Middleware | Selects .NET environment | Workflow currently sets `Development` to use available configuration |
 
-```text
-Manufacturers
---------------------------
-Id
-Name
-```
+GitHub Actions also uses `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` for Azure OIDC login, and the Azure Static Web Apps deployment-token secret. These should remain in GitHub repository secrets, not in README examples with real values.
 
-Manufacturer names are unique.
+## REST API
 
----
+### Endpoint inventory
 
-## Vehicles
+Routes below were checked against the controller source. The published production API allows **GET only**; POST, PUT, PATCH and DELETE return `403` outside Development. Use a local Development instance to test writes.
 
-```text
-Vehicles
---------------------------
-Id
-OwnerName
-ManufacturerId
-YearOfManufacture
-WeightKg
-CreatedAtUtc
-```
+| Method | Endpoint | Behaviour |
+| --- | --- | --- |
+| `GET` | `/api/vehicles` | List vehicles; sorting via `sortBy` / `sortDirection` |
+| `GET` | `/api/vehicles/{id}` | Retrieve a vehicle by integer ID |
+| `POST` | `/api/vehicles` | Validate and create a vehicle; `201 Created` |
+| `GET` | `/api/manufacturers` | List seeded manufacturers alphabetically |
+| `GET` | `/api/categories` | List weight categories |
+| `GET` | `/api/categories/{id}` | Read a category |
+| `POST` | `/api/categories` | Create a category while preserving valid configuration |
+| `PUT` | `/api/categories/{id}` | Update a category while preserving valid configuration |
+| `DELETE` | `/api/categories/{id}` | Delete only when configuration remains valid; `204 No Content` |
+| `PUT` | `/api/categories/configuration` | Atomically replace the complete category configuration |
 
-`ManufacturerId` references `Manufacturers`.
+The current backend does **not** implement `PUT`/`DELETE /api/vehicles`, manufacturer creation or user management. React currently uses vehicle list/create and full category-configuration operations.
 
-Conceptually:
+**Sorting:** `sortBy=ownerName|manufacturer|year|weight` and `sortDirection=asc|desc` (defaults: `ownerName`, `asc`). An unknown field falls back to owner-name sorting.
 
-```text
-Vehicles.ManufacturerId
-          |
-          v
-Manufacturers.Id
-```
-
----
-
-## VehicleCategories
-
-```text
-VehicleCategories
---------------------------
-Id
-Name
-MinWeightKg
-MaxWeightKg
-IconKey
-```
-
-Category names are unique.
-
-Weight constraints are also enforced through application validation and database configuration where appropriate.
-
----
-
-# Vehicle Category Design
-
-One of the main design decisions in the application is that a vehicle does **not** store a `CategoryId`.
-
-Instead, category membership is derived from:
-
-```text
-Vehicle.WeightKg
-        +
-Current VehicleCategory configuration
-        |
-        v
-Resolved Category
-```
-
-For example:
-
-```text
-Configuration:
-
-Light   [0, 500)
-Medium  [500, 2500)
-Heavy   [2500, infinity)
-
-Vehicle weight:
-2200 kg
-
-Result:
-Medium
-```
-
-If the configuration later changes to:
-
-```text
-Light   [0, 500)
-Medium  [500, 2000)
-Heavy   [2000, infinity)
-```
-
-the same vehicle becomes:
-
-```text
-2200 kg -> Heavy
-```
-
-No update to the vehicle record is required.
-
----
-
-# Category Configuration
-
-Category configuration is treated as a single logical configuration rather than as unrelated records.
-
-The frontend submits the complete proposed configuration to:
-
-```http
-PUT /api/categories/configuration
-```
-
-The backend then:
-
-```text
-Receive complete configuration
-          |
-          v
-Validate individual categories
-          |
-          v
-Check duplicate names
-          |
-          v
-Check duplicate IDs
-          |
-          v
-Validate complete range configuration
-          |
-          v
-Verify supplied IDs exist
-          |
-          v
-Begin database transaction
-          |
-          +----------------+
-          |                |
-          v                v
-    Update existing     Add new
-          |
-          v
-    Remove omitted categories
-          |
-          v
-      Save changes
-          |
-          v
-         Commit
-```
-
----
-
-## Updating Existing Categories
-
-An item containing an existing ID represents an existing category.
-
-Example:
-
-```json
-{
-  "id": 2,
-  "name": "Medium",
-  "minWeightKg": 500,
-  "maxWeightKg": 2000,
-  "iconKey": "airport_shuttle"
-}
-```
-
-The existing category with ID `2` is updated.
-
----
-
-## Adding Categories
-
-An item without an ID represents a new category.
-
-Example:
-
-```json
-{
-  "name": "Large",
-  "minWeightKg": 2000,
-  "maxWeightKg": 4000,
-  "iconKey": "local_shipping"
-}
-```
-
-The API creates a new category.
-
----
-
-## Removing Categories
-
-The submitted configuration represents the desired final state.
-
-If an existing category is omitted from the request, it is removed.
-
-For example, if the database currently contains:
-
-```text
-1 - Light
-2 - Medium
-3 - Heavy
-```
-
-and the submitted configuration contains:
-
-```text
-1 - Light
-3 - Heavy
-```
-
-category `2` is considered removed.
-
----
-
-# Atomic Category Updates
-
-A category configuration update may contain:
-
-- updates;
-- inserts;
-- deletes.
-
-These operations represent one logical business operation.
-
-They are therefore executed inside a database transaction.
-
-Conceptually:
-
-```text
-BEGIN TRANSACTION
-
-UPDATE existing categories
-INSERT new categories
-DELETE removed categories
-SAVE
-
-Success -> COMMIT
-
-Failure -> ROLLBACK
-```
-
-This prevents partially applied category configurations.
-
----
-
-# Validation
-
-Validation is intentionally performed at multiple levels.
-
-```text
-Frontend Validation
-        |
-        v
-Backend / Business Validation
-        |
-        v
-Database Constraints
-```
-
-Each layer has a different responsibility.
-
-## Frontend Validation
-
-Frontend validation provides immediate feedback and improves user experience.
-
-Examples include:
-
-- required owner name;
-- manufacturer selection;
-- valid year;
-- positive vehicle weight;
-- category name requirements;
-- category range validation.
-
-Frontend validation is **not** considered authoritative.
-
-A client can bypass the React application and call the API directly.
-
----
-
-## Backend Validation
-
-The API enforces business rules regardless of which client calls it.
-
-Examples include:
-
-- valid vehicle input;
-- valid category input;
-- positive weight;
-- valid category ranges;
-- unique category names;
-- valid category IDs;
-- no duplicate category IDs;
-- no gaps between categories;
-- no overlapping categories.
-
----
-
-## Category Configuration Validation
-
-A category may be individually valid while the overall configuration is invalid.
-
-For example:
-
-```text
-Light   0 - 500
-Medium  600 - 2500
-Heavy   2500 - infinity
-```
-
-Each category may have a valid minimum and maximum individually, but there is a gap:
-
-```text
-500 - 600
-```
-
-The configuration validator rejects this.
-
-Similarly:
-
-```text
-Light   0 - 600
-Medium  500 - 2500
-```
-
-contains an overlap:
-
-```text
-500 - 600
-```
-
-and is rejected.
-
-A valid configuration requires adjacent boundaries to be continuous.
-
-Conceptually:
-
-```text
-Current.MaxWeightKg == Next.MinWeightKg
-```
-
----
-
-# API
-
-The backend exposes REST-style HTTP endpoints.
-
-> Exact development ports depend on the local launch configuration.
-
-## Vehicles
-
-### Retrieve Vehicles
-
-```http
-GET /api/vehicles
-```
-
-Returns registered vehicles together with their manufacturer and dynamically resolved category information.
-
-Sorting can be supplied using query parameters supported by the API.
-
-Example:
-
-```http
-GET /api/vehicles?sortBy=weight&sortDirection=desc
-```
-
----
-
-### Create Vehicle
+### Example: create a vehicle (Development environment)
 
 ```http
 POST /api/vehicles
-```
+Content-Type: application/json
 
-Example request:
-
-```json
 {
-  "ownerName": "John Smith",
+  "ownerName": "Example Owner",
   "manufacturerId": 1,
   "yearOfManufacture": 2022,
   "weightKg": 1850.50
 }
 ```
 
-The API:
-
-1. validates the request;
-2. verifies the manufacturer;
-3. loads the current category configuration;
-4. resolves the vehicle category;
-5. stores the vehicle;
-6. returns the created representation.
-
----
-
-## Manufacturers
-
-### Retrieve Manufacturers
-
-```http
-GET /api/manufacturers
-```
-
-Returns available manufacturers ordered by name.
-
----
-
-## Categories
-
-### Retrieve Categories
-
-```http
-GET /api/categories
-```
-
-Returns the current vehicle category configuration.
-
----
-
-### Update Category Configuration
-
-```http
-PUT /api/categories/configuration
-```
-
-The request body is an array representing the complete desired configuration.
-
-Example:
+Example **response shape** (illustrative values, not a live fixture):
 
 ```json
-[
-  {
-    "id": 1,
-    "name": "Light",
-    "minWeightKg": 0,
-    "maxWeightKg": 500,
-    "iconKey": "directions_car"
-  },
-  {
+{
+  "id": 1,
+  "ownerName": "Example Owner",
+  "manufacturer": { "id": 1, "name": "Mazda" },
+  "yearOfManufacture": 2022,
+  "weightKg": 1850.50,
+  "category": {
     "id": 2,
     "name": "Medium",
     "minWeightKg": 500,
     "maxWeightKg": 2500,
     "iconKey": "airport_shuttle"
-  },
-  {
-    "id": 3,
-    "name": "Heavy",
-    "minWeightKg": 2500,
-    "maxWeightKg": null,
-    "iconKey": "local_shipping"
-  }
-]
-```
-
-The API validates and applies the complete configuration atomically.
-
----
-
-# Frontend Architecture
-
-The React application uses a simple layer-based structure.
-
-```text
-frontend/src/
-|
-+-- api/
-|
-+-- components/
-|
-+-- pages/
-|
-+-- types/
-|
-+-- styles/
-```
-
-This was chosen to keep the frontend easy to understand and proportional to the size of the application.
-
----
-
-## API Layer
-
-The `api` directory contains HTTP communication.
-
-For example:
-
-```text
-httpClient.ts
-vehicleApi.ts
-manufacturerApi.ts
-categoryApi.ts
-```
-
-`httpClient.ts` centralises common behaviour such as:
-
-- API base URL;
-- JSON headers;
-- response handling;
-- API error handling.
-
-Feature-specific API modules then provide operations such as:
-
-```text
-getVehicles()
-createVehicle()
-getManufacturers()
-getCategories()
-updateCategoryConfiguration()
-```
-
----
-
-## Components
-
-The `components` directory contains reusable UI components.
-
-Examples include:
-
-```text
-AddVehicleForm
-Loading
-Layout
-```
-
----
-
-## Pages
-
-The `pages` directory contains page-level components.
-
-Examples:
-
-```text
-VehiclesPage
-CategoriesPage
-```
-
-Pages coordinate:
-
-- loading data;
-- local state;
-- API calls;
-- user actions;
-- page-level rendering.
-
----
-
-## Types
-
-The `types` directory contains TypeScript interfaces representing application and API contracts.
-
-Examples include:
-
-```text
-Vehicle
-Manufacturer
-Category
-CategoryConfigurationItem
-```
-
-This provides compile-time type checking and improves refactoring and IDE support.
-
----
-
-## Styling
-
-The application uses straightforward CSS rather than introducing a UI framework.
-
-This keeps the frontend lightweight and avoids unnecessary dependencies for the scope of the assessment.
-
----
-
-# Frontend State Management
-
-The frontend primarily uses React's built-in:
-
-```text
-useState
-useEffect
-useCallback
-```
-
-Global state management such as Redux was intentionally not introduced because application state is small and primarily local to individual pages.
-
-Adding a global state-management library would increase complexity without providing significant benefit for the current requirements.
-
----
-
-# Environment Configuration
-
-The frontend API base URL is provided using a Vite environment variable:
-
-```env
-VITE_API_BASE_URL=https://localhost:<API_PORT>
-```
-
-This avoids hard-coding environment-specific API addresses throughout the source code.
-
----
-
-# Testing Strategy
-
-The backend contains separate unit and integration test projects.
-
-```text
-tests/
-|
-+-- CreditWorks.UnitTests/
-|
-+-- CreditWorks.IntegrationTests/
-```
-
----
-
-## Unit Tests
-
-Unit tests focus on isolated business rules.
-
-Examples include category resolution and validation behaviour.
-
-Important boundary cases include:
-
-```text
-499.99 kg -> Light
-500 kg    -> Medium
-
-2499.99 kg -> Medium
-2500 kg    -> Heavy
-```
-
-Additional tests cover invalid scenarios such as non-positive vehicle weights and situations where no category matches.
-
-Unit tests are:
-
-- fast;
-- isolated;
-- deterministic;
-- independent of HTTP and database infrastructure.
-
----
-
-## Integration Tests
-
-Integration tests verify multiple application components working together.
-
-They exercise areas such as:
-
-```text
-HTTP
- |
- v
-ASP.NET Core routing
- |
- v
-Controller
- |
- v
-Dependency Injection
- |
- v
-Entity Framework Core
- |
- v
-Database
-```
-
-A particularly important scenario verifies dynamic category resolution.
-
-Example:
-
-```text
-Initial configuration:
-
-Medium [500, 2500)
-Heavy  [2500, infinity)
-
-Vehicle:
-2200 kg
-
-Result:
-Medium
-```
-
-The category configuration is then changed:
-
-```text
-Medium [500, 2000)
-Heavy  [2000, infinity)
-```
-
-The same existing vehicle should then resolve as:
-
-```text
-Heavy
-```
-
-without updating the vehicle record itself.
-
-This verifies the central design decision that category membership is derived rather than persisted.
-
----
-
-# Prerequisites
-
-Before running the project, install:
-
-## Backend
-
-- .NET 10 SDK
-- SQL Server or SQL Server LocalDB
-
-Verify the .NET SDK:
-
-```bash
-dotnet --version
-```
-
-The project was developed using .NET 10.
-
----
-
-## Frontend
-
-Install Node.js and npm.
-
-Verify:
-
-```bash
-node --version
-npm --version
-```
-
----
-
-# Getting Started
-
-Clone the repository:
-
-```bash
-git clone <REPOSITORY_URL>
-```
-
-Navigate to the repository:
-
-```bash
-cd creditworks-vehicle-management
-```
-
----
-
-# Database Setup
-
-The backend uses SQL Server through Entity Framework Core.
-
-Review the connection string configuration in the ASP.NET Core application and update it if necessary for your local SQL Server environment.
-
-A typical LocalDB connection string may look similar to:
-
-```json
-{
-  "ConnectionStrings": {
-    "DefaultConnection": "Server=(localdb)\\MSSQLLocalDB;Database=CreditWorksVehicleManagement;Trusted_Connection=True;TrustServerCertificate=True"
   }
 }
 ```
 
-Use the actual connection string configuration expected by the project.
+Validation includes nonempty owner (max 150 characters), valid manufacturer, year from 1886 through current year plus one, positive weight and at most two decimal places. API responses may include `errors`, `error`, or a problem-details response depending on the failure path.
 
-No credentials or production secrets should be committed to source control.
+### Example: replace all category boundaries (Development environment)
 
----
+```http
+PUT /api/categories/configuration
+Content-Type: application/json
 
-# Running the Backend
-
-From the repository root:
-
-```bash
-dotnet restore
+[
+  {"id": 1, "name": "Light", "minWeightKg": 0, "maxWeightKg": 500, "iconKey": "directions_car"},
+  {"id": 2, "name": "Medium", "minWeightKg": 500, "maxWeightKg": 2000, "iconKey": "airport_shuttle"},
+  {"id": 3, "name": "Heavy", "minWeightKg": 2000, "maxWeightKg": null, "iconKey": "local_shipping"}
+]
 ```
 
-Build the solution:
+An existing vehicle weighing `2200 kg` changes from Medium to Heavy **without changing its stored vehicle row**. The request describes the whole desired category configuration: existing IDs update, new items without IDs are inserted, and omitted existing IDs are removed. The implementation wraps database writes in a transaction.
 
-```bash
-dotnet build
+## Salesforce integration
+
+The middleware retrieves the complete vehicle collection using the CreditWorks API and upserts each record into Salesforce's custom `Vehiclee__c` object. The object name has **two `e` characters** in `Vehiclee` and must match your Salesforce metadata.
+
+### Authentication flow
+
+```mermaid
+sequenceDiagram
+    participant Job as .NET middleware
+    participant OAuth as Salesforce OAuth endpoint
+    participant CRM as Salesforce REST API
+    Job->>OAuth: POST /services/oauth2/token\ngrant_type=client_credentials
+    Note over Job,OAuth: Client ID and secret supplied at runtime
+    OAuth-->>Job: Bearer token + instance_url
+    Job->>CRM: PATCH /services/data/v66.0/sobjects/Vehiclee__c/External_Vehicle_ID__c/{id}
+    Note over Job,CRM: Authorization: Bearer token
+    CRM-->>Job: 201 Created or 200/204 Success
 ```
 
-Run the API:
+`SalesforceAuthService` validates the OAuth response, bearer token type and HTTPS instance URL. The worker does not expose client credentials in checked-in code.
 
-```bash
-dotnet run --project src/CreditWorks.Api
+### Record mapping
+
+| CreditWorks source | Salesforce field |
+| --- | --- |
+| Vehicle `Id` | URL external key `External_Vehicle_ID__c` |
+| Derived `Vehicle-{Id}` | `Name` |
+| `OwnerName` | `Owner_Name__c` |
+| `Manufacturer.Name` | `Manufacturer__c` |
+| `YearOfManufacture` | `Manufacture_Year__c` |
+| `WeightKg` | `Weight__c` |
+| `Category.Name` | `Category__c` |
+
+`External_Vehicle_ID__c` was validated against the Salesforce describe endpoint as an **External ID** and **Unique** field. Using it in the PATCH URL makes repeated synchronisation of an existing CreditWorks ID address the same CRM record.
+
+### One-shot data synchronisation
+
+```mermaid
+flowchart TD
+    START([GitHub workflow_dispatch]) --> BUILD[Restore and build middleware]
+    BUILD --> ONCE[Start DLL with --sync-once]
+    ONCE --> GET[GET CreditWorks vehicles]
+    GET --> LOOP{Vehicles remaining?}
+    LOOP -->|Yes| TOKEN[Acquire Salesforce OAuth token]
+    TOKEN --> PATCH[PATCH external-ID upsert]
+    PATCH --> RESULT{Successful?}
+    RESULT -->|Yes| COUNTOK[Increment success count]
+    RESULT -->|No| COUNTFAIL[Log failure / increment failure count]
+    COUNTOK --> LOOP
+    COUNTFAIL --> LOOP
+    LOOP -->|No| FAILED{Any failures?}
+    FAILED -->|Yes| ERROR([Throw and fail job])
+    FAILED -->|No| END([Exit successfully])
 ```
 
-The terminal will display the HTTP/HTTPS address used by ASP.NET Core.
+The source also contains a long-lived `BackgroundService` using `PeriodicTimer`, intended for suitable continuously running hosts or local operation. The **deployed automation** uses one-shot execution because long-running workers are inappropriate for short-lived CI runners.
 
-For example:
+### Salesforce dashboard source
 
-```text
-https://localhost:<API_PORT>
-```
+`dashboard-salesforce` includes an Apex `CreditWorksVehicleController` (`with sharing`, `WITH USER_MODE`, max 200 records) and an LWC `creditWorksVehicleDashboard` that displays vehicle fields, refreshes Apex data and attempts to subscribe to `/data/Vehiclee__ChangeEvent` through `lightning/empApi`.
 
-Keep the API running while using the frontend.
+The dashboard code is present, but successful deployment, assignment to a Salesforce page, event enablement and permission configuration are **not demonstrated by the repository alone**. This is separate from the verified middleware-to-Salesforce sync.
 
----
+## Security
 
-# Running the Frontend
+### Implemented controls
 
-Open another terminal.
+- **Secrets outside source:** Salesforce OAuth values are supplied through .NET User Secrets or GitHub Actions Secrets; Azure deployment credentials are supplied as workflow secrets.
+- **Azure OIDC:** API deployment requests an OpenID Connect token (`id-token: write`) and logs in via `azure/login`, rather than committing an Azure password.
+- **Read-only published API:** non-Development requests using POST, PUT, PATCH or DELETE receive `403 Forbidden`; GET endpoints remain accessible.
+- **CORS allow-list:** localhost Vite (`http://localhost:5173`) and the deployed Static Web Apps origin are explicitly permitted.
+- **Input and persistence checks:** domain validation plus EF Core unique indexes, FK restrictions and weight constraints.
+- **Salesforce access:** OAuth bearer-token API calls; Apex dashboard queries are declared `with sharing` and `WITH USER_MODE`.
 
-Navigate to:
+### Boundaries and risks
+
+**The API does not implement authentication or role-based authorisation for callers.** The production write restriction is a temporary control, not a replacement for JWT/session authentication and authorisation. CORS controls browser origins, not arbitrary HTTP clients. The production GET endpoints expose vehicle data, including owner names; do not use this demo to store private customer information.
+
+Other areas to harden before genuine production use: HTTPS enforcement (`UseHttpsRedirection` is currently commented out), centralised exception handling, rate limiting, ownership-based access control, secret rotation, structured audit logs and verification of Salesforce permissions/event subscriptions. Test/local SQL connection settings are not production connection guidance.
+
+## Testing
+
+| Suite / verification | Coverage or observed outcome | CI status |
+| --- | --- | --- |
+| .NET unit tests | `CategoryResolver`, vehicle/category validators, full category-configuration validator; boundary and invalid-input cases | `ci.yml` and API deployment workflow run this project |
+| .NET integration test | `CategoryConfigurationTests` creates a `2200 kg` vehicle and verifies Medium → Heavy classification after updating category thresholds | Source exists; **not currently executed by the CI workflows** |
+| Frontend | `npm run build` executes `tsc -b` and `vite build`; `npm run lint` available separately | CI builds frontend; no frontend unit-test suite verified |
+| Salesforce LWC | Jest configuration and a generated placeholder test | Not evidence of tested dashboard behaviour |
+| Salesforce integration | User-observed successful OAuth and external-ID upserts; one-shot GitHub Actions run completed successfully | Manual cloud integration smoke test, **not an automated assertion suite** |
+
+### Run tests locally
 
 ```bash
+# Business-rule unit tests
+dotnet test tests/CreditWorks.UnitTests/CreditWorks.UnitTests.csproj --configuration Release
+
+# HTTP / EF Core integration test (requires Windows LocalDB as configured in its factory)
+dotnet test tests/CreditWorks.IntegrationTests/CreditWorks.IntegrationTests.csproj --configuration Release
+
+# Build and lint the React app
 cd frontend
-```
-
-Install dependencies:
-
-```bash
-npm install
-```
-
-Create a local environment file if required.
-
-For example:
-
-```text
-frontend/.env
-```
-
-Configure the API address:
-
-```env
-VITE_API_BASE_URL=https://localhost:<API_PORT>
-```
-
-The port must match the ASP.NET Core API address displayed when the backend starts.
-
-Start the React development server:
-
-```bash
-npm run dev
-```
-
-Vite normally displays an address similar to:
-
-```text
-http://localhost:5173
-```
-
-Open the displayed URL in a browser.
-
----
-
-# Running Tests
-
-From the repository root, run all backend tests:
-
-```bash
-dotnet test
-```
-
-This runs both:
-
-```text
-CreditWorks.UnitTests
-CreditWorks.IntegrationTests
-```
-
-To run only unit tests:
-
-```bash
-dotnet test tests/CreditWorks.UnitTests
-```
-
-To run only integration tests:
-
-```bash
-dotnet test tests/CreditWorks.IntegrationTests
-```
-
-A successful run should report:
-
-```text
-failed: 0
-```
-
----
-
-# Production Build
-
-## Backend
-
-From the repository root:
-
-```bash
-dotnet build --configuration Release
-```
-
----
-
-## Frontend
-
-From:
-
-```text
-frontend/
-```
-
-run:
-
-```bash
-npm install
+npm ci
 npm run build
+npm run lint
 ```
 
-The production frontend output is generated by Vite in the configured build output directory, normally:
+The integration-test factory points at `(localdb)\MSSQLLocalDB`, resets a dedicated test database using `EnsureDeletedAsync`/`EnsureCreatedAsync`, and runs in the `Testing` environment. Do not run against an important database. CI currently omits this test project and the Salesforce dashboard tests. **No code-coverage percentage is claimed.**
 
-```text
-dist/
+## CI/CD and deployment
+
+### Pipeline design
+
+```mermaid
+flowchart LR
+    PR[Pull request / push] --> CI[ci.yml<br/>.NET build/unit tests<br/>React build]
+    MAIN[Push to main] --> APIGATE{src / tests / solution\nor workflow changed?}
+    APIGATE -->|Yes| API[deploy-api.yml<br/>Build + unit tests]
+    API --> ART[Upload API artifact]
+    ART --> OIDC[Azure OIDC login]
+    OIDC --> APP[Azure App Service]
+    MAIN --> STATIC[Azure Static Web Apps<br/>Build/deploy frontend]
+    MANUAL[Manual Run workflow] --> SF[salesforce-sync.yml<br/>.NET 11 build + sync once]
+    SF --> CRM[Salesforce]
 ```
 
----
+| Workflow | Trigger | Important behaviour |
+| --- | --- | --- |
+| [`ci.yml`](.github/workflows/ci.yml) | Push to `main`/`feature/**`; PR to `main` | Restores/builds `.slnx`, runs .NET **unit** tests; separate Node 22 React build. |
+| [`deploy-api.yml`](.github/workflows/deploy-api.yml) | Push to `main` when `src/**`, `tests/**`, `.slnx` or workflow changes | Build/test/publish API; short-lived artifact; OIDC Azure login; deploy `creditworks-api-dev`. |
+| [`azure-static-web-apps-lemon-bush-02b44a600.yml`](.github/workflows/azure-static-web-apps-lemon-bush-02b44a600.yml) | Push/PR lifecycle against `main` | Builds `frontend` to `dist`; injects `VITE_API_BASE_URL`; manages PR previews. |
+| [`salesforce-sync.yml`](.github/workflows/salesforce-sync.yml) | **`workflow_dispatch` only** | Builds .NET 11 worker; runs compiled DLL with `--sync-once`; injects OAuth secrets; `timeout-minutes: 10`. |
 
-# Manual Verification
+**Operational verification:** The GitHub Actions Salesforce integration was initially stuck for several hours because the committed `Program.cs` lacked the `--sync-once` branch. The corrected implementation was merged and a subsequent manual run was reported successful. The job remains **manual**, not periodically scheduled. Workflow badges show GitHub's current reported status; they are not substitutes for integration-test coverage.
 
-The following scenarios are useful for verifying the application.
+### Hosting details
 
-## Vehicle Category Boundaries
+| Service | Deployment |
+| --- | --- |
+| React | Azure Static Web Apps (free-tier project deployment) |
+| ASP.NET Core API | Azure App Service (`creditworks-api-dev`) |
+| Relational database | Azure SQL Database; EF Core migration-managed |
+| Middleware | GitHub-hosted Actions runner **on manual dispatch**; not a continuously deployed service |
+| Salesforce | Developer org; OAuth client credentials and custom object |
 
-Create vehicles with:
+The project was deployed using Azure for Students/free-tier resources and no separate paid always-on middleware host. **Free usage is conditional on plan quotas, runner billing eligibility and subscription status**, and the user's student credit expiration can affect demo availability. Always check Azure cost/budget settings before repurposing this architecture.
 
-```text
-499.99 kg
-500 kg
-2499.99 kg
-2500 kg
-```
+## Engineering decisions and troubleshooting
 
-Expected:
+| Decision / incident | Implementation and rationale | Trade-off / outcome |
+| --- | --- | --- |
+| Dynamic category mapping | Derive from current category table via `CategoryResolver`. | No stale stored category; historical classification not retained. |
+| Replace full category configuration | Validate global invariants and write within a DB transaction. | Simpler consistent configuration, but callers must submit the entire desired set. |
+| Layered monolith | Three .NET API/Core/Infrastructure projects, plus separate worker. | Clear responsibilities without unnecessary distributed-system overhead; controllers still use `DbContext` directly. |
+| Salesforce upsert key | External ID from CreditWorks vehicle integer ID. | Repeatable updates; no deletes, conflict detection or source-version reconciliation. |
+| Azure App Service cold start | Increased typed HTTP client timeout from 30 to **90 seconds** after an initial timeout. | More tolerance of cold starts; not a latency SLA or retry policy. |
+| Continuous job in GitHub Actions | Added missing `--sync-once` branch; run compiled DLL explicitly; impose 10-minute timeout. | Stops runner-minute waste; on-demand sync does not provide near-real-time guarantees. |
+| Protect demo writes | Return `403` for non-GET methods outside Development. | Protects data from casual public mutation, but also disables production UI write actions. |
+| Hosting costs | Use existing Azure student/free allowances and GitHub Actions runner rather than another paid always-on host. | Resource quotas, cold starts and manual execution. |
 
-```text
-499.99 -> Light
-500    -> Medium
-2499.99 -> Medium
-2500    -> Heavy
-```
+## Limitations and roadmap
 
----
+### Known limitations
 
-# Important Design Decisions
+- **Portfolio MVP, not production-ready:** API authentication, authorisation and per-user isolation are absent.
+- **Published frontend is effectively read-only:** production API write methods return `403`; the UI may still render forms/actions that cannot persist changes in that environment.
+- **Sync is not scheduled:** `salesforce-sync.yml` requires manual dispatch; Salesforce may not immediately reflect changes.
+- **One-way synchronisation:** no Salesforce-to-CreditWorks writes, delete reconciliation, durable sync checkpoints, queues or incremental change tracking.
+- **Current sync behaviour:** fetches all vehicles, authenticates per upsert, and makes individual PATCH calls; performance and API quota usage will grow with dataset size.
+- **Testing gaps:** CI runs unit tests and frontend build but not SQL-backed integration tests, LWC behaviour tests or end-to-end cross-system automated tests.
+- **Platform dependence:** the SQL-backed integration test assumes Windows LocalDB; the public Azure resources may cold-start or become unavailable due to limits.
+- **Salesforce dashboard:** checked-in source is not proof of a deployed LWC, enabled Change Data Capture or configured Salesforce permissions.
 
-## 1. Category Is Derived Rather Than Persisted
+### Proposed improvements (not implemented)
 
-The category of a vehicle depends on:
+1. Add API JWT/OIDC authentication and role-based authorisation; enable safe production write operations.
+2. Add an integration-test database strategy runnable on Linux CI, plus end-to-end frontend/API tests.
+3. Schedule controlled one-shot Salesforce syncs after confirming Actions usage eligibility; add failure alerts and run history.
+4. Introduce incremental sync, token caching, bounded retries with backoff, circuit breaking, and API-rate-limit handling.
+5. Add reconciliation for deleted records and data drift, durable checkpoints and integration observability.
+6. Verify/deploy the LWC dashboard and enable Change Data Capture only after Salesforce metadata and access controls are configured.
+7. Add screenshots, API examples generated from OpenAPI, and structured monitoring dashboards.
 
-```text
-Vehicle weight
-+
-Current category configuration
-```
+## Contributing and licence
 
-Therefore category membership is calculated dynamically rather than stored as a foreign key on the vehicle.
+Contributions, bug reports and design discussions are welcome through [GitHub Issues](https://github.com/Gimsara97/vehicle-management-system/issues). For code changes, create a feature branch and submit a pull request with reproducible testing instructions. Keep secrets out of commits and avoid modifying public cloud resources without permission.
 
-This prevents stale category data when configuration boundaries change.
+Distributed under the **MIT License**; see [LICENSE](LICENSE).
 
----
-
-## 2. Half-Open Weight Ranges
-
-Ranges use:
-
-```text
-[minimum, maximum)
-```
-
-rather than making both boundaries inclusive.
-
-This prevents a boundary value from matching two categories.
-
-For example:
-
-```text
-Light  [0, 500)
-Medium [500, 2500)
-```
-
-means exactly 500 kg belongs only to Medium.
-
----
-
-## 3. Complete Category Configuration Updates
-
-Category ranges depend on neighbouring ranges.
-
-Changing one boundary can affect another category.
-
-For that reason, category configuration is submitted and validated as a complete set rather than treating each category update as an unrelated operation.
+**Author:** [Gimsara Kulathunga](https://github.com/Gimsara97)  
+**Repository:** [github.com/Gimsara97/vehicle-management-system](https://github.com/Gimsara97/vehicle-management-system)
 
 ---
 
-## 4. Transactional Configuration Persistence
-
-Updating a configuration can involve:
-
-```text
-UPDATE
-INSERT
-DELETE
-```
-
-These operations are persisted within a database transaction so the configuration is either fully applied or not applied.
-
----
-
-## 5. Backend Validation Is Authoritative
-
-React performs validation for usability, but all important business rules are independently validated by the backend.
-
-The API therefore remains safe even if it is called directly without the React application.
-
----
-
-## 6. Server-Side Sorting
-
-Vehicle sorting is performed through the backend query rather than retrieving all data and sorting it in React.
-
-This allows the database to perform ordering and provides consistent API-level sorting semantics.
-
----
-
-## 7. `AsNoTracking()` for Read-Only Queries
-
-Read-only Entity Framework queries use `AsNoTracking()` where appropriate.
-
-This avoids unnecessary EF Core change tracking when returned entities will not be modified.
-
----
-
-## 8. Cancellation Tokens
-
-Asynchronous database operations accept and propagate `CancellationToken` where appropriate.
-
-This allows database work to be cancelled when the corresponding HTTP request is aborted.
-
----
-
-## 9. No Generic Repository Layer
-
-A generic repository layer was intentionally not added.
-
-EF Core's `DbContext` and `DbSet` already provide the querying and unit-of-work behaviour required for this application.
-
-Adding generic repositories would introduce another abstraction without providing sufficient value for the current scope.
-
----
-
-## 10. No CQRS or MediatR
-
-The application is intentionally small.
-
-Introducing CQRS, MediatR, command/query handlers and additional application layers would increase complexity without being justified by the requirements.
-
-The architecture instead focuses on clear separation between:
-
-```text
-Business Rules
-Persistence
-HTTP API
-Frontend
-```
-
----
-
-## 11. No Global Frontend State Management
-
-Redux or another global state-management solution was not introduced because the application's state is small and primarily page-local.
-
-React's built-in state management is sufficient for the current requirements.
-
----
-
-## 12. Native Fetch Instead of Axios
-
-The browser Fetch API provides all HTTP functionality required by the application.
-
-A small API abstraction centralises common request and error handling.
-
-This avoids adding a dependency where it is not necessary.
-
----
-
-# Security Considerations
-
-This assessment application does not include authentication or authorization because they are outside the current application scope.
-
-For a production deployment, additional concerns would include:
-
-- authentication;
-- authorization;
-- HTTPS enforcement;
-- secure secret management;
-- production CORS configuration;
-- centralized exception handling;
-- request logging;
-- security headers;
-- rate limiting where appropriate;
-- production database credentials stored outside source control.
-
----
-
-# Assumptions and Trade-offs
-
-## Authentication
-
-Authentication and authorization are not included because the assessment focuses on vehicle and category management functionality.
-
----
-
-# Summary
-
-CreditWorks Vehicle Management demonstrates a full-stack implementation using:
-
-```text
-React + TypeScript
-        |
-        v
-ASP.NET Core Web API
-        |
-        v
-Entity Framework Core
-        |
-        v
-SQL Server
-```
-
-The core design centres around treating vehicle category membership as **derived state**.
-
-```text
-Vehicle Weight
-       +
-Current Category Configuration
-       |
-       v
-Current Vehicle Category
-```
-
-This allows category configuration to change without creating stale category information on existing vehicles.
-
-Category configuration is validated as a complete set and persisted transactionally, while unit and integration tests provide coverage for the application's core business rules and API behaviour.
+*Documentation reflects repository source and implementation history reviewed on 14 December 2026. Cloud health, Salesforce dashboard deployment and third-party account settings were not independently audited. Where examples show response payloads or local connection strings, they are explicitly illustrative.*
