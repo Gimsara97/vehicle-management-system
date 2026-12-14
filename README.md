@@ -1,6 +1,4 @@
-# CreditWorks Vehicle Management
-
-A full-stack vehicle management application developed as part of the CreditWorks Software Engineer technical assessment.
+# Vehicle Management
 
 The application allows users to register vehicles, view and sort existing vehicles, and configure vehicle categories based on vehicle weight.
 
@@ -38,7 +36,7 @@ A key design decision is that a vehicle's category is **derived dynamically** fr
 
 # Overview
 
-CreditWorks Vehicle Management is a small full-stack application for managing vehicles and configurable vehicle weight categories.
+Vehicle Management is a small full-stack application for managing vehicles and configurable vehicle weight categories.
 
 The system supports:
 
