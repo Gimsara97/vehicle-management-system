@@ -1,4 +1,4 @@
-# CreditWorks Vehicle Management
+# Vehicle Management System
 
 **Full-stack vehicle registry with configurable weight-based classification, Azure deployment, Salesforce integration, and GitHub Actions automation.**
 
@@ -22,7 +22,7 @@
 | --- | --- | --- |
 | React web application | [Open frontend](https://lemon-bush-02b44a600.4.azurestaticapps.net/) | Azure Static Web Apps; production API writes are blocked. |
 | REST API | [GET /api/vehicles](https://creditworks-api-dev-g6gpc5d9c3egbtba.eastasia-01.azurewebsites.net/api/vehicles) | Azure App Service; read operations exposed. |
-| Repository | [Source code](https://github.com/Gimsara97/vehicle-management-system) | Current repository name (formerly `creditworks-vehicle-management`). |
+| Repository | [Source code](https://github.com/Gimsara97/vehicle-management-system)
 | CI/CD | [GitHub Actions](https://github.com/Gimsara97/vehicle-management-system/actions) | Build/test, deployments and on-demand Salesforce sync. |
 
 **Availability:** Public demo endpoints depend on the availability of the underlying Azure student/free resources and their quotas; uptime is not guaranteed.
@@ -33,7 +33,10 @@
 
 | Vehicles | Category configuration | Salesforce dashboard |
 | --- | --- | --- |
-| _Add `docs/images/vehicles.png`_ | _Add `docs/images/categories.png`_ | _Add `docs/images/salesforce-dashboard.png`_ |
+| <img width="1898" height="907" alt="image" src="https://github.com/user-attachments/assets/7405661d-47fc-4df1-9d1d-7127d9ac690f" />
+ |<img width="1900" height="907" alt="image" src="https://github.com/user-attachments/assets/f52e2277-105d-43b3-b23c-8c291c102e63" />
+ | <img width="1883" height="907" alt="image" src="https://github.com/user-attachments/assets/133dfb50-56e7-412f-aa8d-9270b3554d08" />
+ |
 
 ## Contents
 
@@ -57,7 +60,7 @@
 
 ## Overview and objectives
 
-CreditWorks Vehicle Management is a portfolio implementation of an end-to-end vehicle registry. Its original application requirement was to register vehicles, display and sort records, maintain an editable set of vehicle weight categories, and determine each vehicle's category based on the **current** category configuration. The project was extended to demonstrate cloud hosting, CI/CD and integration with Salesforce CRM.
+Vehicle Management System is a portfolio implementation of an end-to-end vehicle registry. Its original application requirement was to register vehicles, display and sort records, maintain an editable set of vehicle weight categories, and determine each vehicle's category based on the **current** category configuration. The project was extended to demonstrate cloud hosting, CI/CD and integration with Salesforce CRM.
 
 The engineering goals were to:
 
@@ -68,7 +71,7 @@ The engineering goals were to:
 5. Demonstrate secure configuration handling and repeatable build/deployment workflows.
 6. Synchronise vehicle records with Salesforce without duplicating records on every run.
 
-This is an intentionally **pragmatic layered architecture**, not a microservices platform or a full implementation of every Clean Architecture pattern. Controllers use EF Core's `ApplicationDbContext` directly while reusable business rules live in `CreditWorks.Core`.
+This is an intentionally **pragmatic layered architecture**, not a microservices platform or a full implementation of every Clean Architecture pattern. Controllers use EF Core's `ApplicationDbContext` directly.
 
 ## Capabilities
 
@@ -90,7 +93,7 @@ This is an intentionally **pragmatic layered architecture**, not a microservices
 | Layer | Technologies verified in the repository |
 | --- | --- |
 | API | C#, ASP.NET Core Web API **.NET 10**, controllers, OpenAPI/Swashbuckle |
-| Domain | `CreditWorks.Core` entities, request/response DTOs, validators and category services |
+| Domain | `Core` entities, request/response DTOs, validators and category services |
 | Persistence | Entity Framework Core **10.0.12**, SQL Server provider, SQL Server, code-first migrations |
 | Frontend | React **19**, TypeScript **6**, Vite **8**, native `fetch`, CSS |
 | Integration worker | .NET Worker SDK **11.0**, `Microsoft.Extensions.Hosting` **11.0.0**, typed `HttpClient` |
@@ -118,7 +121,7 @@ flowchart TB
     APEX --> LWC[LWC dashboard source]
 ```
 
-The frontend and worker both consume the **same** API representation; the worker does not connect directly to SQL Server. Salesforce is downstream of the CreditWorks API, not an alternate database for the web application.
+The frontend and worker both consume the **same** API representation; the worker does not connect directly to SQL Server. Salesforce is downstream of the API, not an alternate database for the web application.
 
 ### Backend component dependencies
 
@@ -646,16 +649,6 @@ The project was deployed using Azure for Students/free-tier resources and no sep
 - **Testing gaps:** CI runs unit tests and frontend build but not SQL-backed integration tests, LWC behaviour tests or end-to-end cross-system automated tests.
 - **Platform dependence:** the SQL-backed integration test assumes Windows LocalDB; the public Azure resources may cold-start or become unavailable due to limits.
 - **Salesforce dashboard:** checked-in source is not proof of a deployed LWC, enabled Change Data Capture or configured Salesforce permissions.
-
-### Proposed improvements (not implemented)
-
-1. Add API JWT/OIDC authentication and role-based authorisation; enable safe production write operations.
-2. Add an integration-test database strategy runnable on Linux CI, plus end-to-end frontend/API tests.
-3. Schedule controlled one-shot Salesforce syncs after confirming Actions usage eligibility; add failure alerts and run history.
-4. Introduce incremental sync, token caching, bounded retries with backoff, circuit breaking, and API-rate-limit handling.
-5. Add reconciliation for deleted records and data drift, durable checkpoints and integration observability.
-6. Verify/deploy the LWC dashboard and enable Change Data Capture only after Salesforce metadata and access controls are configured.
-7. Add screenshots, API examples generated from OpenAPI, and structured monitoring dashboards.
 
 ## Contributing and licence
 
